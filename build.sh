@@ -270,6 +270,12 @@ if [ -n "$ENABLE_LIBX265" ]; then
     dep apply-patch x265_git x265_git-static.patch
 
     X265_ARGS="-DSTATIC_LINK_CRT=ON"
+    # CMAKE_SYSTEM_NAME alone leaves CMAKE_SYSTEM_PROCESSOR empty, which x265 reads as an
+    # unknown CPU: it then builds without its assembly ("[noasm]", "using cpu capabilities:
+    # none!"). arm64 is left as it was, untested.
+    if [ "$BUILD_ARCH" == "amd64" ]; then
+        X265_ARGS="$X265_ARGS -DCMAKE_SYSTEM_PROCESSOR=AMD64"
+    fi
     ENABLE_SHARED=OFF
 
     dep git -C x265_git fetch --tags
