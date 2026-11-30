@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - ffmpeg-master
+      - x265-multilib-ci
   workflow_call:
     inputs:
       ref_name:
