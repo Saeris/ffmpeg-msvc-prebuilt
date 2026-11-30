@@ -237,6 +237,35 @@ if [ -n "$ENABLE_LIBSVTAV1" ]; then
 fi
 
 # x265 - HEVC encoder
+# Built as multilib, as x265's own build/vc15-x86_64/multilib.bat does it: the 12- and
+# 10-bit libraries are built first and linked into the 8-bit one, then the three are
+# merged into one x265-static.lib, so libx265 takes 10- and 12-bit input (Main10,
+# Main12), as it does in the Linux and macOS builds of jellyfin-ffmpeg.
+build_x265() {
+    local args="-DCMAKE_SYSTEM_NAME=Windows -DENABLE_SHARED=OFF -DENABLE_CLI=OFF $X265_ARGS"
+    local src depth dir lib10 lib12
+    src=$(cygpath -m "$(pwd)/x265_git/source")
+    for depth in 12 10; do
+        dir="build/x265_git/main$depth"
+        mkdir -p "$dir"
+        (
+            cd "$dir"
+            cmake "$src" -G "NMake Makefiles" -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded $args -DHIGH_BIT_DEPTH=ON -DEXPORT_C_API=OFF \
+                $([ "$depth" == 12 ] && echo -DMAIN12=ON)
+            cmake --build . --config Release -j$(nproc)
+        )
+    done
+    lib10=$(cygpath -m "$(pwd)/build/x265_git/main10/x265-static.lib")
+    lib12=$(cygpath -m "$(pwd)/build/x265_git/main12/x265-static.lib")
+    ./build-cmake-dep.sh x265_git/source $args "-DEXTRA_LIB=$lib10;$lib12" -DLINKED_10BIT=ON -DLINKED_12BIT=ON
+
+    local lib="$INSTALL_PREFIX/lib/x265-static.lib"
+    lib.exe -nologo -ignore:4006 -ignore:4221 "-OUT:$(cygpath -w "$lib.multilib")" \
+        "$(cygpath -w "$lib")" "$(cygpath -w "$lib10")" "$(cygpath -w "$lib12")"
+    mv "$lib.multilib" "$lib"
+}
+
 if [ -n "$ENABLE_LIBX265" ]; then
     dep apply-patch x265_git x265_git-static.patch
 
@@ -244,7 +273,7 @@ if [ -n "$ENABLE_LIBX265" ]; then
     ENABLE_SHARED=OFF
 
     dep git -C x265_git fetch --tags
-    dep ./build-cmake-dep.sh x265_git/source -DCMAKE_SYSTEM_NAME=Windows -DENABLE_SHARED=OFF -DENABLE_CLI=OFF $X265_ARGS
+    dep build_x265
     add_ffargs "--enable-libx265"
 fi
 
